@@ -3926,20 +3926,34 @@ begin
     exit(nil);
 
   InquireElement(Ctx, False);
-  if Ctx.Schema <> nil then
-  begin
-    if Ctx.Schema.Interactive or (schemaAttach in Ctx.Schema.GetCapabilities) then
-      Ctx.Schema.Attach(Ctx.CurrentPath, Sender, AStream)
+  try
+    if Ctx.Schema <> nil then
+    begin
+      if Ctx.Schema.Interactive or (schemaAttach in Ctx.Schema.GetCapabilities) then
+        Ctx.Schema.Attach(Ctx.CurrentPath, Sender, AStream)
+      else
+        //* TwebCommand.Prepare already answered the handshake with 101, so the
+        //* stream is framed now. Dropping it silently (Result.Status := []) shows
+        //* up in the browser as a reset; tell the client instead.
+        AStream.WriteUTF8String(UTF8String(cSessionRefused));
+    end
     else
-      //* TwebCommand.Prepare already answered the handshake with 101, so the
-      //* stream is framed now. Dropping it silently (Result.Status := []) shows
-      //* up in the browser as a reset; tell the client instead.
+      //* No schema for this session (released while the page was open, or a
+      //* stale session reference), tell the client instead of dropping it.
       AStream.WriteUTF8String(UTF8String(cSessionRefused));
-  end
-  else
-    //* No schema for this session (released while the page was open, or a
-    //* stale session reference), tell the client instead of dropping it.
-    AStream.WriteUTF8String(UTF8String(cSessionRefused));
+  finally
+    //* InquireElement counted a usage reference for this request; the schema is
+    //* done with it now (TmnwSchema.Attach held its own while the socket lived).
+    if Ctx.Schema <> nil then
+    begin
+      Lock.BeginWrite;
+      try
+        AtomicDecrement(Ctx.Schema.Usage);
+      finally
+        Lock.EndWrite;
+      end;
+    end;
+  end;
 end;
 
 procedure TmnwWeb.SchemaCreated(Schema: TmnwSchema);
@@ -3965,12 +3979,21 @@ end;
 procedure TmnwWeb.CleanSchemas;
 var
   i: Integer;
+  aSchema: TmnwSchema;
 begin
-  i := Count-1;
-  while i>=0 do
+  i := Count - 1;
+  while i >= 0 do
   begin
-    if not (schemaStatic in Items[i].GetCapabilities) then
-      Delete(i);
+    aSchema := Items[i];
+    if not (schemaStatic in aSchema.GetCapabilities) then
+    begin
+      aSchema.FPhase := scmpReleased;
+      //* Still in use (a request or an open websocket): whoever owns the last
+      //* reference frees it, deleting it here would leave a socket thread
+      //* running against a freed schema (a sudden disconnect).
+      if (aSchema.Usage = 0) and not aSchema.Attached then
+        Delete(i);
+    end;
     Dec(i);
   end;
 end;
@@ -4352,18 +4375,29 @@ var
 begin
   if FAttachments = nil then //Maybe shutdowning
     exit;
-  aAttachment := TmnwAttachment.Create;
-  aAttachment.Schema := Self;
-  aAttachment.Stream := AStream;
-  Attachments.Add(aAttachment);
-  UpdateAttached;
-  if Attachments <> nil then
+  //* Hold a usage reference while the socket lives: TmnwWeb.Respond frees a
+  //* released schema as soon as Usage drops to 0, and an open attachment is
+  //* no request, so a refresh or a logout on another connection could free
+  //* this schema under the socket and terminate it.
+  AtomicIncrement(Usage);
   try
-    aAttachment.Loop;
+    aAttachment := TmnwAttachment.Create;
+    try
+      aAttachment.Schema := Self;
+      aAttachment.Stream := AStream;
+      Attachments.Add(aAttachment);
+      UpdateAttached;
+      if Attachments <> nil then
+        aAttachment.Loop;
+    finally
+      if not aAttachment.Terminated then
+        aAttachment.Terminate;
+      if aAttachment.Schema <> nil then
+        Attachments.Remove(aAttachment);//Already do Lock.BeginWrite
+      UpdateAttached;
+    end;
   finally
-    if not aAttachment.Terminated then
-      aAttachment.Terminate;
-    Attachments.Remove(aAttachment);//Already do Lock.BeginWrite
+    AtomicDecrement(Usage);
   end;
 end;
 
