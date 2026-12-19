@@ -41,6 +41,19 @@ mnw.raw_receive = function(msg)
     this.attached = false;
     this.ws.close()
   }
+  else if (msg == "session")
+  {
+    //* The server has no schema for this session (it was released while the
+    //* page was open, or the session cookie is stale). Do not reopen in a
+    //* loop: reload once, the new page creates a fresh session.
+    this.attached = false;
+    if (!this.reloading)
+    {
+      this.reloading = true;
+      console.log("Session expired, reloading the page");
+      window.location.reload();
+    }
+  }
 }
 
 mnw.raw_send = function(msg)

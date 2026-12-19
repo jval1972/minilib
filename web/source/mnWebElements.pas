@@ -103,6 +103,10 @@ uses
 
 const
   cVersion = '1.85';
+  //* Sent over an accepted websocket when the server can not serve the
+  //* requested schema (released, or an unknown session) so the client knows
+  //* to reload instead of reconnecting to a dead reference.
+  cSessionRefused = 'session';
 
 {.$define rtti_objects}
 
@@ -3926,7 +3930,16 @@ begin
   begin
     if Ctx.Schema.Interactive or (schemaAttach in Ctx.Schema.GetCapabilities) then
       Ctx.Schema.Attach(Ctx.CurrentPath, Sender, AStream)
+    else
+      //* TwebCommand.Prepare already answered the handshake with 101, so the
+      //* stream is framed now. Dropping it silently (Result.Status := []) shows
+      //* up in the browser as a reset; tell the client instead.
+      AStream.WriteUTF8String(UTF8String(cSessionRefused));
   end
+  else
+    //* No schema for this session (released while the page was open, or a
+    //* stale session reference), tell the client instead of dropping it.
+    AStream.WriteUTF8String(UTF8String(cSessionRefused));
 end;
 
 procedure TmnwWeb.SchemaCreated(Schema: TmnwSchema);
