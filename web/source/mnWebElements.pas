@@ -1310,7 +1310,7 @@ type
     //ModuleName: string; //Module Name
 
     CompactMode: Boolean;
-    SessionAge: Integer; //* in ms
+    SessionAge: Integer; //* in seconds, the session cookie max-age
     PasswordToken: string;
 
     //SchameName if root path requested without schema = ''
@@ -3964,7 +3964,7 @@ begin
   FLock := TMREWSync.Create;
   FRegistered := TRegisteredSchemas.Create;
   FExtensions := TmnwFileExtensions.Create;
-  SessionAge := msOneHour; //Forever
+  SessionAge := 60 * 60; //* one hour, in seconds
   FShowVersion := True;
   FLanguage := 'en';
   FAppPath := ExtractFilePath(ParamStr(0));
