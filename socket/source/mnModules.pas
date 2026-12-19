@@ -1677,7 +1677,11 @@ var
 begin
   Stamp := GetFileStamp(ASize, AFileDate);
 
-  if not DeveloperMode and not (fdResend in FileDispositions) and (Request.Stamp = Stamp) then
+  //* Only a dated resource (a real file, or an image with a load date) can be
+  //* validated by ETag: the stamp of an undated stream is the same for every
+  //* undated stream, so two different images would confirm each other with a
+  //* 304 and the body would never be sent.
+  if (AFileDate > 0) and not DeveloperMode and not (fdResend in FileDispositions) and (Request.Stamp = Stamp) then
   begin
     Answer := hrNotModified;
     exit(False);
