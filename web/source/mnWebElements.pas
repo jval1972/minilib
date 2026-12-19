@@ -3875,7 +3875,9 @@ begin
 
       if not (Ctx.Response.IsHeaderSent) then
       begin
-        if (Ctx.Response.Answer =hrOK) and (not Ctx.Response.IsResponded) then
+        if Ctx.Response.Answer = hrNotModified then
+          Ctx.Response.SendHeader //* the handler already validated the client copy
+        else if (Ctx.Response.Answer =hrOK) and (not Ctx.Response.IsResponded) then
           Ctx.Response.RespondNoContent
         else if Ctx.Response.Answer = hrNotFound then
           Ctx.Response.RespondNotFound;
@@ -3883,8 +3885,19 @@ begin
     end
     else
     begin
-      if not Ctx.Response.IsHeaderSent then
-        Ctx.Response.RespondNotFound;
+      if not (Ctx.Response.IsHeaderSent) then
+      begin
+        //* A handler can answer without an element tree: an api command, or a
+        //* SendStream that found the client copy still valid and decided a 304.
+        //* It set the answer and left the body to the protocol; turning that
+        //* into a 404 throws away the validator and makes the browser drop the
+        //* cached copy, so the next load has to fetch it again (an image that
+        //* disappears on every other refresh).
+        if Ctx.Response.Answer = hrNotModified then
+          Ctx.Response.SendHeader
+        else
+          Ctx.Response.RespondNotFound;
+      end;
     end;
 
     if Ctx.Schema <> nil then
