@@ -403,6 +403,8 @@ type
     function GetHostURL: string; overload;
     // /basepath/module
     function GetBasePath: string; overload;
+    // /basepath/module
+    function GetHomePath: string;
     // http://host:80/basepath/module
     function GetHomeURL: string; overload;
     // http://host:80/basepath/module/schema
@@ -3727,7 +3729,10 @@ begin
         Ctx.Session.ID := Ctx.Request.Cookies['session'];
       Ctx.Session.Age := SessionAge;
       Ctx.Session.Domain := Ctx.Request.Domain;
-      Ctx.Session.Path := Ctx.GetBasePath;
+      //* The cookie must be scoped to the module home, not to the visited url:
+      //* GetBasePath changes per request (it grows with every popped route) so a
+      //* session cookie written on /home/a/b would never be sent again on /home/
+      Ctx.Session.Path := Ctx.GetHomePath;
       //AResponse.Session.Path := StartURL(Alias, True);
       Ctx.Session.Reset;
       
@@ -6552,9 +6557,18 @@ begin
   Result := RemoveEndURL(AddStartURL(Request.BasePath));
 end;
 
+function TmnwContext.GetHomePath: string;
+begin
+  //* /basepath/module, and / when the module itself is the root: a cookie
+  //* scoped to / and a home url that ends with the delimiter
+  Result := AddStartURL(GetBasePath);
+  if Result = '' then
+    Result := URLDelimiter;
+end;
+
 function TmnwContext.GetHomeURL: string;
 begin
-  Result := GetHostURL + GetBasePath;
+  Result := GetHostURL + GetHomePath;
 end;
 
 function TmnwContext.GetHostURL: string;
@@ -7413,7 +7427,7 @@ begin
   if Cookie <> nil then
   begin
     Cookie.Domain := Ctx.Domain;
-    Cookie.Path := Ctx.GetBasePath;
+    Cookie.Path := Ctx.GetHomePath;
     Cookie.Age := 365 * 24 * 60 * 60; // 1 year
   end;
 
