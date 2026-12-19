@@ -3668,6 +3668,34 @@ begin
     else
       aSchemaName := '';
 
+    //* Read the session before looking a schema up: FindBy matches the
+    //* reference of a schemaSession schema against the session ID, an ID read
+    //* after the lookup never matched and every request created a new schema.
+    //* Reset is the last one on purpose, it clears the changed flag so just
+    //* reading the request does not rewrite the cookie.
+    Ctx.Session.ID := Ctx.Request.Params['session'];
+    if Ctx.Session.ID = '' then
+      Ctx.Session.ID := Ctx.Request.Cookies['session'];
+    Ctx.Session.Age := SessionAge;
+    Ctx.Session.Domain := Ctx.Request.Domain;
+    //* The cookie must be scoped to the module home, not to the visited url:
+    //* GetBasePath changes per request (it grows with every popped route) so a
+    //* session cookie written on /home/a/b would never be sent again on /home/
+    Ctx.Session.Path := Ctx.GetHomePath;
+    //AResponse.Session.Path := StartURL(Alias, True);
+    Ctx.Session.Reset;
+
+    Ctx.Language := Ctx.Request.Params['language'];
+    if Ctx.Language = '' then
+      Ctx.Language := Ctx.Request.Cookies['language'];
+    if Ctx.Language = '' then
+      Ctx.Language := Ctx.Web.Language;
+
+    if SameText(Ctx.Language, 'ar') then
+      Ctx.Direction := dirRightToLeft
+    else
+      Ctx.Direction := dirLeftToRight;
+
     //Find already exists Schema
     Lock.BeginRead;
     try
@@ -3727,29 +3755,6 @@ begin
     if (aSchema <> nil) then
     begin
       Ctx.Schema := aSchema;
-
-      Ctx.Session.ID := Ctx.Request.Params['session'];
-      if Ctx.Session.ID = '' then
-        Ctx.Session.ID := Ctx.Request.Cookies['session'];
-      Ctx.Session.Age := SessionAge;
-      Ctx.Session.Domain := Ctx.Request.Domain;
-      //* The cookie must be scoped to the module home, not to the visited url:
-      //* GetBasePath changes per request (it grows with every popped route) so a
-      //* session cookie written on /home/a/b would never be sent again on /home/
-      Ctx.Session.Path := Ctx.GetHomePath;
-      //AResponse.Session.Path := StartURL(Alias, True);
-      Ctx.Session.Reset;
-      
-      Ctx.Language := Ctx.Request.Params['language'];
-      if Ctx.Language = '' then
-        Ctx.Language := Ctx.Request.Cookies['language'];
-      if Ctx.Language = '' then
-        Ctx.Language := Ctx.Web.Language;
-        
-      if SameText(Ctx.Language, 'ar') then
-        Ctx.Direction := dirRightToLeft
-      else
-        Ctx.Direction := dirLeftToRight;
 
       if aSchema.Accept(Ctx) then
       begin
